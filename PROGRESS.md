@@ -5,4 +5,6 @@
 - [x] UART (B2), start-up code, and three C programs: `hello`, `sort`, `matmul`
 - [x] `make cosim`: all three programs match Spike on every instruction
 - [x] Cycle counts and CPI in `results/cycles.csv`
+- [x] `make run-arenac`: ArenaC's float32 `cond_classifier` matches the Mac build byte for byte
+      (26 to 79 million simulated cycles per input, software floating point)
 - [ ] Interrupts

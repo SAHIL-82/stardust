@@ -170,3 +170,36 @@ limit.
 `make test-alu` checks the ALU alone, with hand-picked cases and random ones. If it passes and
 `make test` fails, the bug is somewhere else. It is in `sim/alu_test.cpp`, the one source file we
 added to the fixed layout.
+
+## Running an ArenaC model
+
+### Software floating point
+`make run-arenac` runs ArenaC's `cond_classifier`, a float32 model. The core has no FPU, so the model is
+compiled for plain `rv32im` and every float operation becomes a call into GCC's own library, libgcc.
+That is slow, and the cycle counts say so in their label. They are not a sign of how fast the core
+would be with an FPU or with an integer model.
+
+`crt0.S` is compiled on its own, because it sets a CSR and plain `rv32im` does not allow that.
+
+### The linker chooses where the arena starts
+ArenaC plans how big the arena is, its alignment, and where each buffer sits inside it. It does not
+plan an absolute address. So any 16-byte aligned place in the SRAM keeps the plan intact, and the
+arena goes into `.bss` like any other array, with no change to `link.ld`. The comparison script
+checks its size, its alignment and that it is inside the SRAM, and prints its address.
+
+### The Mac is the reference
+The same generated C, the same runner and the same inputs are built for the Mac and for stardust. The
+inputs, the comparison and the tolerance are ArenaC's own code, so both projects mean the same thing
+by "matches". The four inputs take every path through the model.
+
+Fused multiply-add is switched off on both sides. The Mac has it and stardust does not, and it rounds
+differently.
+
+### Counting the model's cycles
+The runner reads `mcycle` before and after the model, so copying inputs and printing are left out. The
+"whole program" line includes them. Reading `mcycle` means this program cannot match Spike
+instruction by instruction, so it is not part of `make cosim`.
+
+### ArenaC stays outside this repository
+The C is generated from `~/arenac` at build time and goes to `build/arenac/`. Nothing is written to
+the ArenaC folder. Set `ARENAC=<folder>` if it is somewhere else.
