@@ -28,7 +28,7 @@ PROGRAMS  := $(addprefix $(BUILD)/sw/,hello sort matmul)
 SW_CFLAGS := -march=rv32im_zicsr_zifencei -mabi=ilp32 -mstrict-align -mcmodel=medany \
              -O2 -Wall -Wextra -ffreestanding -static -nostdlib -Tsw/link.ld
 
-.PHONY: test test-alu tests sw sim lint clean check-submodule
+.PHONY: test test-alu cosim tests sw sim lint clean check-submodule
 .DEFAULT_GOAL := test
 
 # Build quietly, run everything, print failures and one summary line.
@@ -38,6 +38,15 @@ test:
 
 test-alu: $(BUILD)/alu/alu_test
 	@$<
+
+# Run the C programs on the core and on Spike, and compare every instruction.
+# Spike is compared even if a program fails, because that shows where it went
+# wrong. The results file changes only when everything passed and matched.
+cosim:
+	@$(MAKE) -s -j$(JOBS) sim sw
+	@$(BUILD)/soc/tb --max-cycles $(MAX_CYCLES) --trace --csv $(BUILD)/cycles.csv $(PROGRAMS); \
+	  passed=$$?; python3 sim/compare_spike.py $(PROGRAMS) && exit $$passed
+	@mkdir -p results && cp $(BUILD)/cycles.csv results/cycles.csv
 
 sim: $(BUILD)/soc/tb
 tests: check-submodule $(ELFS)

@@ -1,11 +1,17 @@
 // Verilator testbench for stardust.
 //
-//   tb [--max-cycles N] test.elf [more.elf ...]
+//   tb [--max-cycles N] [--trace] [--csv FILE] test.elf [more.elf ...]
 //
 // Each ELF gets a fresh, reset SoC. A test ends when the program writes a
 // nonzero word to its "tohost" symbol: 1 means pass, anything else means test
-// number (value >> 1) failed. Prints failures and one summary line only.
+// number (value >> 1) failed. For a C program that number is its exit code.
+// Prints failures, one summary line, and whatever the program sends to the UART.
+//
+//   --trace     write test.elf.trace: one line per retired instruction, in the
+//               same format as Spike's --log-commits
+//   --csv FILE  write the cycles, instructions and CPI of each program that passed
 
+#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -109,8 +115,40 @@ private:
 
 // ---------------------------------------------------------------- simulation
 
-// Runs one program. Returns an empty string on a pass, else what went wrong.
-static std::string run(const std::string& path, uint64_t max_cycles) {
+using File = std::unique_ptr<FILE, int (*)(FILE*)>;
+
+static File create(const std::string& path) {
+    File f(fopen(path.c_str(), "w"), fclose);
+    if (!f) throw std::runtime_error("cannot write " + path);
+    return f;
+}
+
+// One line for the instruction in stage 3, for example
+//   0x80000010 (0x00a00513) x10 0x0000000a
+//   0x80000014 (0x00a10023) mem 0x800ffff0 0x0a
+static void write_trace(FILE* f, const Vsoc___024root& s) {
+    const uint32_t instr = s.soc__DOT__u_core__DOT__trace_instr;
+    fprintf(f, "0x%08x (0x%08x)", s.soc__DOT__u_core__DOT__trace_pc, instr);
+    if (s.soc__DOT__u_core__DOT__wb_we)
+        fprintf(f, " x%-2d 0x%08x", s.soc__DOT__u_core__DOT__wb_rd,
+                s.soc__DOT__u_core__DOT__wb_data);
+    if (s.soc__DOT__u_core__DOT__trace_store) {
+        const int bytes = 1 << (instr >> 12 & 3);   // sb, sh, sw
+        const uint32_t mask = 0xffffffffu >> (32 - 8 * bytes);
+        fprintf(f, " mem 0x%08x 0x%0*x", s.soc__DOT__u_core__DOT__trace_addr, 2 * bytes,
+                s.soc__DOT__u_core__DOT__trace_data & mask);
+    }
+    fputc('\n', f);
+}
+
+struct Result {
+    std::string problem;         // empty on a pass, else what went wrong
+    uint64_t cycles = 0;         // from the end of reset to the write to tohost
+    uint64_t instructions = 0;   // retired in that time
+};
+
+// Runs one program. "trace" may be null.
+static Result run(const std::string& path, uint64_t max_cycles, FILE* trace) {
     const Elf elf(path);
 
     VerilatedContext ctx;
@@ -137,40 +175,76 @@ static std::string run(const std::string& path, uint64_t max_cycles) {
         throw std::runtime_error("tohost is outside memory");
 
     soc.rst = 0;
-    for (uint64_t cycle = 0; cycle < max_cycles; cycle++) {
+    Result result;
+    while (result.cycles < max_cycles) {
         tick();
+        result.cycles++;
+        if (soc.rootp->soc__DOT__u_core__DOT__trace_valid) {
+            result.instructions++;
+            if (trace) write_trace(trace, *soc.rootp);
+        }
+        if (soc.uart_tx_valid) putchar(soc.uart_tx_data);
+
         const uint32_t value = mem[index];
-        if (value == 1) return "";
-        if (value != 0) return "test " + std::to_string(value >> 1) + " failed";
+        if (value == 0) continue;
+        if (value != 1) result.problem = "test " + std::to_string(value >> 1) + " failed";
+        return result;
     }
-    return "no result after " + std::to_string(max_cycles) + " cycles";
+    result.problem = "no result after " + std::to_string(max_cycles) + " cycles";
+    return result;
 }
 
 int main(int argc, char** argv) {
     uint64_t max_cycles = 100000;
+    bool want_trace = false;
+    std::string csv_path;
     std::vector<std::string> files;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--max-cycles") == 0 && i + 1 < argc)
             max_cycles = strtoull(argv[++i], nullptr, 0);
+        else if (strcmp(argv[i], "--csv") == 0 && i + 1 < argc)
+            csv_path = argv[++i];
+        else if (strcmp(argv[i], "--trace") == 0)
+            want_trace = true;
         else
             files.push_back(argv[i]);
     }
     if (files.empty()) {
-        fprintf(stderr, "usage: tb [--max-cycles N] test.elf ...\n");
+        fprintf(stderr, "usage: tb [--max-cycles N] [--trace] [--csv FILE] test.elf ...\n");
         return 2;
     }
 
+    std::string csv = "program,cycles,instructions,cpi\n";
     size_t passed = 0;
     for (const auto& path : files) {
-        std::string problem;
+        const std::string name = path.substr(path.rfind('/') + 1);
+        Result result;
         try {
-            problem = run(path, max_cycles);
+            File trace(nullptr, fclose);
+            if (want_trace) trace = create(path + ".trace");
+            result = run(path, max_cycles, trace.get());
         } catch (const std::exception& e) {
-            problem = e.what();
+            result.problem = e.what();
         }
-        if (problem.empty()) passed++;
-        else printf("FAIL %s: %s\n", path.substr(path.rfind('/') + 1).c_str(), problem.c_str());
+        if (!result.problem.empty()) {
+            printf("FAIL %s: %s\n", name.c_str(), result.problem.c_str());
+            continue;
+        }
+        passed++;
+        char row[128];
+        snprintf(row, sizeof row, ",%" PRIu64 ",%" PRIu64 ",%.3f\n", result.cycles,
+                 result.instructions, double(result.cycles) / double(result.instructions));
+        csv += name + row;
     }
     printf("%zu of %zu tests passed\n", passed, files.size());
+
+    if (!csv_path.empty()) {
+        try {
+            fputs(csv.c_str(), create(csv_path).get());
+        } catch (const std::exception& e) {
+            fprintf(stderr, "%s\n", e.what());
+            return 2;
+        }
+    }
     return passed == files.size() ? 0 : 1;
 }

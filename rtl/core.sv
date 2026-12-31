@@ -99,9 +99,9 @@ module core
   assign rs2    = instr[24:20];
 
   // Stage 3 signals, declared early because stage 2 forwards from them.
-  logic        wb_we;
-  logic [4:0]  wb_rd;
-  logic [31:0] wb_data;
+  logic        wb_we   /* verilator public_flat_rd */;   // public: for the trace
+  logic [4:0]  wb_rd   /* verilator public_flat_rd */;
+  logic [31:0] wb_data /* verilator public_flat_rd */;
 
   logic [31:0] rf_rs1, rf_rs2;
   regfile u_regfile (
@@ -305,5 +305,27 @@ module core
   end
 
   assign wb_data = wb_is_load ? load_data : wb_result;
+
+  // ------------------------------------------------------------------
+  // Trace, for the testbench only
+  // ------------------------------------------------------------------
+  // Describes the instruction in stage 3, so it lines up with wb_we, wb_rd and
+  // wb_data. Nothing in the core reads these.
+  logic        trace_valid /* verilator public_flat_rd */;   // one retires now
+  logic        trace_store /* verilator public_flat_rd */;
+  logic [31:0] trace_pc    /* verilator public_flat_rd */;
+  logic [31:0] trace_instr /* verilator public_flat_rd */;
+  logic [31:0] trace_addr  /* verilator public_flat_rd */;
+  logic [31:0] trace_data  /* verilator public_flat_rd */;
+
+  always_ff @(posedge clk) begin
+    if (rst) trace_valid <= 1'b0;
+    else     trace_valid <= commit;
+    trace_store <= is_store;
+    trace_pc    <= ex_pc;
+    trace_instr <= instr;
+    trace_addr  <= alu_result;
+    trace_data  <= rs2_val;
+  end
 
 endmodule

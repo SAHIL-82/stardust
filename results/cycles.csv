@@ -1,0 +1,4 @@
+program,cycles,instructions,cpi
+hello,235,209,1.124
+sort,8716,7412,1.176
+matmul,8029,7057,1.138
