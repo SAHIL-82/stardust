@@ -9,7 +9,7 @@ MAX_CYCLES ?= 100000
 BUILD := build
 RT    := tests/riscv-tests
 # alu.sv comes first because it holds alu_pkg, which the other files import.
-RTL   := $(addprefix rtl/,alu.sv decode.sv regfile.sv muldiv.sv csr.sv core.sv sram.sv soc.sv)
+RTL   := $(addprefix rtl/,alu.sv decode.sv regfile.sv muldiv.sv csr.sv core.sv sram.sv uart.sv soc.sv)
 
 VFLAGS := -Wall -O3 --x-assign unique --x-initial unique -CFLAGS "-O2 -std=c++17"
 
