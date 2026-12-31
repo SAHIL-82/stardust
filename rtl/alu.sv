@@ -37,10 +37,21 @@ module alu
   output logic [31:0] result   // SLT and SLTU give 32'd1 or 32'd0
 );
 
-  // TODO(Sahil): write the ALU here, then run "make test-alu".
-  // Delete the _unused line too: it only keeps lint quiet for the stub.
-  logic _unused;
-  assign _unused = &{1'b0, op, a, b};
-  assign result  = '0;
+  always_comb begin
+    case (op)
+      ALU_ADD:  result = a + b;
+      ALU_SUB:  result = a - b;
+      ALU_SLL:  result = a << b[4:0];
+      ALU_SRL:  result = a >> b[4:0];
+      ALU_SRA:  result = $signed(a) >>> b[4:0];
+      ALU_SLT:  result = ($signed(a) < $signed(b)) ? 32'd1 : 32'd0;
+      ALU_SLTU: result = (a < b) ? 32'd1 : 32'd0;
+      ALU_XOR:  result = a ^ b;
+      ALU_OR:   result = a | b;
+      ALU_AND:  result = a & b;
+      default:  result = 32'd0;
+    endcase
+  end
+
 
 endmodule
