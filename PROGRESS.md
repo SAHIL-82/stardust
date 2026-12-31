@@ -5,10 +5,8 @@
 - [x] Core, CSRs, multiply/divide, SRAM, SoC wrapper
 - [x] Testbench: loads the ELF, finds `tohost`, has a cycle limit
 - [x] ALU unit test (`make test-alu`)
-
-## Now
-- [ ] `rtl/alu.sv`: Sahil writes the logic. Until then `make test` shows 0 of 51.
-- [ ] `make test` shows 51 of 51
+- [x] ALU logic, written by Sahil
+- [x] `make test` shows 51 of 51
 
 ## Later
 - [ ] UART (B2): `rtl/uart.sv`, wired up in `soc.sv`. Until then its addresses cause an access fault.
