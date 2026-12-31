@@ -28,20 +28,20 @@ A 3-stage in-order RV32IM RISC-V core in SystemVerilog, simulated with Verilator
     sw/     crt0.S link.ld uart.c and small C test programs
     tests/  riscv-tests as a git submodule
     docs/   decisions.md (why things are the way they are)
+    results/ cycles.csv (written by `make cosim`)
     build/  all generated files, ignored by git
-
-Not written yet: `uart.sv`, `compare_spike.py`, `sw/`. See PROGRESS.md.
 
 ## Commands
 
     git submodule update --init --recursive   # once, after cloning
     make test        # build and run all 51 tests; prints failures and one summary line
     make test-alu    # ALU unit test only
+    make cosim       # run the C programs on the core and on Spike, compare every instruction
     make lint        # Verilator lint with all warnings on
     make clean
     build/soc/tb build/tests/rv32ui-p-add     # run one test
 
-Toolchain: `verilator`, and `riscv64-elf-gcc` with `-march=rv32g -mabi=ilp32`.
+Toolchain: `verilator`, `spike` (for `make cosim`), and `riscv64-elf-gcc` with `-march=rv32g -mabi=ilp32`.
 
 ## Rules
 

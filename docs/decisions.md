@@ -90,8 +90,16 @@ first, so a store either writes everything or nothing. `mtval` holds the address
 
 ### The SoC decides which addresses exist
 The core asks "is this address valid?" and `soc.sv` answers. The core does not know the memory map,
-so adding the UART later means changing only `soc.sv`. Until then, the UART address causes an access
-fault.
+so adding the UART meant changing only `soc.sv`.
+
+### The UART is always ready
+A real UART needs time to send each byte. Ours sends at once, because it exists only to print from a
+simulation. The status register therefore always says "ready". Programs still check it, so they
+would also work with a slower UART.
+
+It takes up 8 bytes, `0x10000000` to `0x10000007`. Only the transmit and status bytes do anything.
+The rest read as zero, and anything past the end causes an access fault. The addresses are those of
+the common 16550 UART, which Spike has too.
 
 ## Traps and CSRs
 
@@ -133,6 +141,30 @@ The Makefile reads the names from riscv-tests' own lists, so we cannot forget on
 ### Registers start with random values
 In real hardware, registers hold garbage at power-on. The testbench copies that, so a missing reset
 shows up as a failing test. The random seed is fixed, so every run is the same.
+
+### Comparing with Spike
+Spike is the reference RISC-V simulator. `make cosim` runs each C program on the core and on Spike,
+and compares every instruction: its address, the register it wrote, and what it stored. A wrong
+result shows up at the instruction that caused it, not thousands of instructions later.
+
+- The testbench writes its trace in Spike's own format, so one small parser reads both.
+- The trace comes from a few extra registers in `core.sv`, lined up with stage 3. Nothing in the core
+  reads them.
+- Values read from `mcycle` and `minstret` are not compared, because Spike has no pipeline to time.
+  A program that stores or prints such a value will still show a difference.
+- UART accesses are compared, because Spike has a UART at the same address.
+- Spike traps on misaligned loads and stores, and our core does not. So the C programs are compiled
+  with `-mstrict-align`, and riscv-tests covers misaligned accesses instead.
+
+### Cycle counts cover the whole program
+`results/cycles.csv` counts from the end of reset to the write to `tohost`, so start-up code and each
+program's check of its own answer are included. The testbench does the counting. If the programs read
+`mcycle` themselves, they would no longer match Spike.
+
+### C programs report through `tohost`
+When `main` returns, `crt0.S` writes `(value << 1) | 1` to `tohost`, as riscv-tests does. An
+unexpected trap ends the program with exit code 100 + `mcause`, so it does not run on until the cycle
+limit.
 
 ### The ALU has its own test
 `make test-alu` checks the ALU alone, with hand-picked cases and random ones. If it passes and
