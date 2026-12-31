@@ -22,7 +22,13 @@ ELFS  := $(addprefix $(BUILD)/tests/,$(TESTS))
 TEST_CFLAGS := -march=rv32g -mabi=ilp32 -static -mcmodel=medany -nostdlib -nostartfiles \
                -I$(RT)/env/p -I$(RT)/isa/macros/scalar -T$(RT)/env/p/link.ld
 
-.PHONY: test test-alu tests sim lint clean check-submodule
+# The C programs. Spike traps on a misaligned access and our core does not, so
+# the compiler is told never to make one.
+PROGRAMS  := $(addprefix $(BUILD)/sw/,hello sort matmul)
+SW_CFLAGS := -march=rv32im_zicsr_zifencei -mabi=ilp32 -mstrict-align -mcmodel=medany \
+             -O2 -Wall -Wextra -ffreestanding -static -nostdlib -Tsw/link.ld
+
+.PHONY: test test-alu tests sw sim lint clean check-submodule
 .DEFAULT_GOAL := test
 
 # Build quietly, run everything, print failures and one summary line.
@@ -35,6 +41,7 @@ test-alu: $(BUILD)/alu/alu_test
 
 sim: $(BUILD)/soc/tb
 tests: check-submodule $(ELFS)
+sw: $(PROGRAMS)
 
 check-submodule:
 	@test -n "$(TESTS)" -a -f $(RT)/env/p/link.ld || \
@@ -47,6 +54,10 @@ $(BUILD)/tests/rv32ui-p-%: $(RT)/isa/rv32ui/%.S
 $(BUILD)/tests/rv32um-p-%: $(RT)/isa/rv32um/%.S
 	@mkdir -p $(@D)
 	@$(CROSS)gcc $(TEST_CFLAGS) $< -o $@
+
+$(BUILD)/sw/%: sw/%.c sw/crt0.S sw/uart.c sw/uart.h sw/link.ld
+	@mkdir -p $(@D)
+	@$(CROSS)gcc $(SW_CFLAGS) sw/crt0.S $< sw/uart.c -o $@
 
 # Verilator is chatty, so its output goes to a log that is shown only on error.
 $(BUILD)/soc/tb: $(RTL) sim/tb.cpp
